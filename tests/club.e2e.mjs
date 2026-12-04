@@ -300,6 +300,11 @@ try {
         return /does not work|fungerar inte/i.test(t) ? t : null;
       }, 'the revoked link is refused');
       ok('opening a revoked link says so, instead of failing silently', !!msg);
+      ok('…in words a coach understands', /already been used|expired|revoked|not valid|redan använd|gått ut|återkallats|inte giltig/i.test(msg));
+      ok('…and offers a way out', (await C.js("!!document.querySelector('[data-act=\"canceljoin\"]')")) === true);
+      await C.click('[data-act="canceljoin"]');
+      await C.waitFor(() => C.js("!document.querySelector('[data-act=\"canceljoin\"]')"), 'the app again');
+      ok('…which returns to the app', (await C.js("!!document.querySelector('[data-act=\"canceljoin\"]')")) === false);
     } finally { C.close(); }
   }
 

@@ -24,7 +24,7 @@ const store = createStore();
  * A cached shell is invisible otherwise, and "did my phone update?" becomes
  * unanswerable — which is exactly the question that wastes an afternoon.
  */
-const BUILD = 'mm-v18';
+const BUILD = 'mm-v19';
 
 /* ---- sync (phase 2). Completely inert without a pairing token: D13. ---- */
 
@@ -496,6 +496,16 @@ async function loadJoinPreview() {
   render();
 }
 
+/** Every join screen gets a way back: a bad link must never be a dead end. */
+function joinHeader(title) {
+  return `<header><div class="toprow">
+      <button class="back" data-act="canceljoin" aria-label="${T('back')}">‹</button>
+      <span class="chip">${T('joinClub')}</span>
+    </div>
+    <div style="font-size:17px;font-weight:700;margin-top:4px">${esc(title)}</div>
+  </header>`;
+}
+
 function viewJoin() {
   const j = s.join || {};
   const err = j.error ? `<div class="robanner"><span class="dot"></span>${esc(T('joinFailed'))} · ${esc(j.error)}</div>` : '';
@@ -514,15 +524,20 @@ function viewJoin() {
     ? `<div class="strip local" style="margin:0 0 12px">
         <span class="dot"></span>${esc(T('willAdd', { n: mine.players, m: mine.matches }))}
       </div>` : '';
+  const reason = {
+    invite_used: T('inviteUsed'),
+    invite_expired: T('inviteExpired'),
+    invite_revoked: T('inviteRevoked'),
+    invite_invalid: T('inviteInvalid'),
+    member_gone: T('inviteMemberGone'),
+  }[j.previewError] || T('inviteBad');
   const dead = j.previewError
-    ? `<div class="robanner"><span class="dot"></span>${esc(T('inviteBad'))} · ${esc(j.previewError)}</div>` : '';
+    ? `<div class="robanner"><span class="dot"></span>${esc(reason)}</div>` : '';
 
   // A token that is already a credential: nothing to redeem, only to accept.
   if (j.kind === 'token') {
     const me = j.me || {};
-    return `<header><div class="toprow"><span class="chip">${T('joinClub')}</span></div>
-        <div style="font-size:17px;font-weight:700;margin-top:4px">${T('deviceTokenTitle')}</div>
-      </header>
+    return `${joinHeader(T('deviceTokenTitle'))}
       <div class="view">
         ${j.error ? `<div class="robanner"><span class="dot"></span>${esc(T('joinFailed'))} · ${esc(j.error)}</div>` : ''}
         <div class="card">
@@ -536,15 +551,14 @@ function viewJoin() {
   }
 
   if (j.previewError) {
-    return `<header><div class="toprow"><span class="chip">${T('joinClub')}</span></div></header>
-      <div class="view">${dead}</div>`;
+    return `${joinHeader(T('inviteBad'))}<div class="view">${dead}
+      <div class="card"><button class="btn wide" data-act="canceljoin">${T('backToApp')}</button></div>
+      </div>`;
   }
 
   // A device link signs this phone in as someone who is already a member.
   if (pv?.kind === 'device') {
-    return `<header><div class="toprow"><span class="chip">${T('joinClub')}</span></div>
-        <div style="font-size:17px;font-weight:700;margin-top:4px">${T('deviceLinkTitle')}</div>
-      </header>
+    return `${joinHeader(T('deviceLinkTitle'))}
       <div class="view">
         ${err}${previewBlock}
         <div class="card">
@@ -556,10 +570,7 @@ function viewJoin() {
       </div>`;
   }
 
-  return `<header>
-    <div class="toprow"><span class="chip">${T('joinClub')}</span></div>
-    <div style="font-size:17px;font-weight:700;margin-top:4px">${T('joinTitle')}</div>
-  </header>
+  return `${joinHeader(T('joinTitle'))}
   <div class="view">
     ${err}${previewBlock}${addBlock}
     <div class="card">
@@ -2383,6 +2394,13 @@ function handle(ev) {
     case 'revokeinvite': revokeInviteLink(a); return;
     case 'revokemember': revokeMember(a); return;
     case 'unpair': unpairThisDevice(); return;
+    case 'canceljoin': {
+      s.join = null;
+      s.route = null;
+      try { history.replaceState(null, '', '/'); } catch { /* older engines */ }
+      render();
+      return;
+    }
     case 'pairpaste': {
       // A home-screen app has its own storage on iOS, so pairing done in the
       // browser does not exist here. Pasting the link is the way in.
