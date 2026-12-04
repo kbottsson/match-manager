@@ -24,7 +24,7 @@ const store = createStore();
  * A cached shell is invisible otherwise, and "did my phone update?" becomes
  * unanswerable — which is exactly the question that wastes an afternoon.
  */
-const BUILD = 'mm-v16';
+const BUILD = 'mm-v17';
 
 /* ---- sync (phase 2). Completely inert without a pairing token: D13. ---- */
 
@@ -674,10 +674,18 @@ function viewClub() {
         <button class="back" data-act="home" aria-label="${T('home')}">‹</button>
         <span class="chip">${T('club')}</span>
       </div></header>`
-      + `<div class="view"><div class="card">
+      + `<div class="view">
+        <div class="card">
           <p class="muted">${T('clubNeedsPairing')}</p>
           <p class="muted" style="margin-top:8px">${T('localOnlyLong')}</p>
-        </div></div>`;
+        </div>
+        <div class="card" style="margin-top:12px">
+          <h3>${T('pairTitle')}</h3>
+          <p class="muted" style="margin-bottom:10px">${T('pairHint')}</p>
+          <input id="pairlink" placeholder="https://…/join#…" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button class="btn primary wide" data-act="pairpaste" style="margin-top:10px">${T('pairBtn')}</button>
+        </div>
+      </div>`;
   }
 
   const invite = s_club.invite;
@@ -2367,6 +2375,17 @@ function handle(ev) {
     case 'revokeinvite': revokeInviteLink(a); return;
     case 'revokemember': revokeMember(a); return;
     case 'unpair': unpairThisDevice(); return;
+    case 'pairpaste': {
+      // A home-screen app has its own storage on iOS, so pairing done in the
+      // browser does not exist here. Pasting the link is the way in.
+      const raw = String(document.getElementById('pairlink')?.value || '').trim();
+      const token = raw.includes('#') ? raw.split('#').pop().trim() : raw;
+      if (!token) { showToast(`⚠ ${T('pairNothing')}`, null); return; }
+      s.join = { token };
+      s.route = null;
+      resolveJoinToken();
+      return;
+    }
     case 'copylink': {
       const url = s_club.invite?.url;
       if (!url) return;
@@ -2466,15 +2485,18 @@ function handle(ev) {
       list.push({ id: t.id, seasonId: t.seasonId || selectedSeason()?.id, name,
         personIds: [...t.personIds] });
       s.teams = list;
-      store.saveTeams(s.teams);
+      // persistModel, not saveTeams: the club holds a copy of the model, and a
+      // team that only exists on this device is overwritten by the next poll.
+      persistModel();
       s.editingTeam = null; s.route = null;
       showToast(`✓ ${T('saved')}`, null);
+      render();
       return;
     }
     case 'deleteteam': {
       if (!confirm(T('confirmDeleteTeam'))) return;
       s.teams = s.teams.filter((x) => x.id !== s.editingTeam.id);
-      store.saveTeams(s.teams);
+      persistModel();
       s.editingTeam = null; s.route = null; render(); return;
     }
     case 'backteam': s.editingTeam = null; s.route = null; render(); return;
@@ -2526,7 +2548,6 @@ function handle(ev) {
 
     case 'creatematch': if (form) createMatch(form); return;
     case 'addplayer': if (form) addPlayer(form); return;
-    case 'saveteam': if (form) saveTeamForm(form); return;
     case 'saveplan': {
       saveMatch();
       pushDoc('plan', s.match?.id, planBody());

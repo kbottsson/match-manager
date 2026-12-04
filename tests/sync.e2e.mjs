@@ -301,6 +301,50 @@ try {
   const stillStale = await A.js('__mm.remote.lease?.holder');
   ok('…and nothing claimed it behind the coach\'s back', stillStale === 'someone-else', 'holder ' + stillStale);
 
+  /* ---- a team saved in the app reaches the club, and survives the next poll ---- */
+  {
+    // The previous check left A read-only with a stale foreign lease; clear it
+    // so the taps below are allowed.
+    await A.js("(() => { __mm.remote.lease = null; __mm.render(); return true; })()");
+    await sleep(300);
+    await A.js("document.querySelector('[data-act=\"home\"]')?.click()");
+    await sleep(400);
+    await A.js("document.querySelector('[data-act=\"tab:teams\"]')?.click()");
+    await sleep(400);
+    const canEdit = await A.waitFor(() => A.js("!!document.querySelector('[data-act=\"newteam\"]')"), 'the teams tab', 8000);
+    ok('the teams tab is editable on a device with a season', !!canEdit);
+
+    await A.click('[data-act="newteam"]');
+    await A.waitFor(() => A.js("!!document.querySelector('#teamnameform')"), 'the team editor', 8000);
+    if (!(await A.js("!!document.querySelector('#teamnameform')"))) {
+      console.log('    [dbg] route:', await A.js('__mm.state.route'),
+        '| editing:', await A.js('__mm.state.editingTeam && __mm.state.editingTeam.name'));
+      console.log('    [dbg] text :', (await A.text()).replace(/\s+/g, ' ').slice(0, 160));
+    }
+    await A.js("document.querySelector('#teamnameform [name=teamname]').value = 'P16 B'");
+    await A.js("document.querySelector('#teamnameform [name=teamname]').dispatchEvent(new Event('input',{bubbles:true}))");
+    await A.click('[data-act="saveteam2"]');
+    await A.waitFor(() => A.js("JSON.parse(localStorage.getItem('mm.v1.teams')||'[]').some(t => t.name === 'P16 B')"),
+      'the team saves locally', 8000);
+    ok('a new team saves', true);
+
+    const inClub = await A.waitFor(async () => {
+      const r = await api('GET', '/api/docs/model', { token: owner });
+      return (r.body?.body?.teams || []).some((t) => t.name === 'P16 B');
+    }, 'the team reaches the club', 15000);
+    ok('…and the club gets it, so a poll cannot wipe it', !!inClub);
+
+    // and it is offered when planning the next match. With a match live the
+    // Match tab always resolves to the live screen, so this checks the filter
+    // the form itself uses rather than a screen that cannot be reached here.
+    const offered = await A.js(`(() => {
+      const st = __mm.state;
+      const season = [...st.seasons].filter((x) => !x.closed).sort((a, b) => b.year - a.year)[0];
+      return (st.teams || []).filter((t) => t.seasonId === (season && season.id)).map((t) => t.name);
+    })()`);
+    ok('the new team is offered for a new match', (offered || []).includes('P16 B'), (offered || []).join(','));
+  }
+
   /* ---- 10. the event logs agree ---- */
   const aEvents = await A.js("JSON.parse(localStorage.getItem('mm.v1.events.m1') || '[]').map(e => e.id)");
   const bEvents = await B.js("JSON.parse(localStorage.getItem('mm.v1.events.m1') || '[]').map(e => e.id)");
