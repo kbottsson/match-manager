@@ -266,6 +266,19 @@ try {
   ok('A records a goal at once', !!aScore);
 
 
+  /* ---- leaving the live screen must not hand away the pen ---- */
+  await A.js("document.querySelector('[data-act=\"home\"]')?.click()");
+  await sleep(700);
+  const awayMode = await A.js('__mm.sync.state().mode');
+  const awayLease = await A.js('__mm.sync.state().lease && __mm.sync.state().lease.mine === true');
+  ok('checking the roster mid-match keeps the session live', awayMode === 'live', 'mode ' + awayMode);
+  ok('…and the pen is still held', awayLease === true);
+
+  await A.js("document.querySelector('[data-act=\"resume\"]')?.click()");
+  await sleep(500);
+  ok('…and the match is still there to come back to',
+    (await A.js("document.querySelectorAll('.view .list .row').length")) > 0);
+
   const bUpdated = await B.waitFor(async () => {
     const sc = await B.js("document.querySelector('.score')?.innerText || ''");
     return sc.replace(/\s/g, '') === '3–1' ? sc : null;

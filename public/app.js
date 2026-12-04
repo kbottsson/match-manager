@@ -24,7 +24,7 @@ const store = createStore();
  * A cached shell is invisible otherwise, and "did my phone update?" becomes
  * unanswerable — which is exactly the question that wastes an afternoon.
  */
-const BUILD = 'mm-v17';
+const BUILD = 'mm-v18';
 
 /* ---- sync (phase 2). Completely inert without a pairing token: D13. ---- */
 
@@ -275,7 +275,7 @@ async function maybeClaim(force = false) {
   try {
     const got = await sync.claim(force ? 'takeover' : 'heartbeat');
     if (sync.state().lease) remote.lease = sync.state().lease;
-    if (got) sync.startHeartbeat();
+    if (got) { s.recordingId = s.match?.id || s.recordingId; sync.startHeartbeat(); }
     if (!got) render({ remote: true });
     return got;
   } catch {
@@ -292,12 +292,18 @@ async function syncLifecycle() {
   // Still pairing: the join screen must not start a session underneath itself.
   if (s.join) return;
 
-  const live = s.match?.status === 'live';
+  // The match this device is recording, even if the screen has moved on. A
+  // coach checking the roster mid-match must not lose the pen for it.
+  const liveElsewhere = s.recordingId && s.match?.id !== s.recordingId
+    && store.loadMatch(s.recordingId)?.status === 'live' ? s.recordingId : null;
+  const workingId = s.match?.status === 'live' ? s.match.id : liveElsewhere;
+  const live = !!workingId;
   const st = sync.state();
 
   if (!live) {
     // Nothing being recorded — but a paired phone still has to converge on the
     // club, or a roster edited on another device never arrives.
+    s.recordingId = null;
     if (!(st.running && st.mode === 'idle')) {
       if (st.running) { sync.stopHeartbeat(); await sync.release(); sync.stop(); }
       sync.startIdle();
@@ -305,18 +311,18 @@ async function syncLifecycle() {
     return;
   }
 
-  if (st.running && st.mode === 'live' && st.matchId === s.match.id) {
-    await maybeClaim();
+  if (st.running && st.mode === 'live' && st.matchId === workingId) {
+    if (s.match?.status === 'live') await maybeClaim();
     return;
   }
 
   if (syncStarting) return;
   syncStarting = true;
   try {
-    await sync.start(s.match.id);
+    await sync.start(workingId);
   } catch { /* offline start is fine; the claim retries */ }
   finally { syncStarting = false; }
-  await maybeClaim();
+  if (s.match?.status === 'live') await maybeClaim();
 }
 
 /**
@@ -1185,6 +1191,8 @@ function headerLive(p, showScore = true) {
       ${stateChip}
       <button class="chip period" data-act="periodsheet">${T('periodN', { n: p.period })}<span style="font-size:11px;opacity:.65;margin-left:1px">▾</span></button>
       <button class="chip period" data-act="plansheet">${T('plan')}</button>
+      <button class="chip period" data-act="newmatch" aria-label="${T('planAnother')}"
+        title="${T('planAnother')}">+</button>
       <span class="grow"></span>
       <span>${esc(s.match?.opponent || club().name)}</span>
     </div>
@@ -2594,7 +2602,7 @@ function handle(ev) {
     case 'finalize': {
       if (!confirm(T('confirmEnd'))) return;
       act('finalize', {}, { silent: true });
-      s.match.status = 'final'; saveMatch();
+      s.match.status = 'final'; s.recordingId = null; saveMatch();
       s.route = 'recap'; s.sheet = null; render(); return;
     }
 

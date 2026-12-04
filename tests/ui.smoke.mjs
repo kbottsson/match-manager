@@ -459,6 +459,17 @@ async function main() {
   ok('…and the rest on the bench',
     (await evaluate("document.querySelectorAll('.view .list .row').length")) > 5);
 
+  /* ---- planning the next match while this one is running ---- */
+  ok('the live screen offers a + to plan another match',
+    await evaluate("!!document.querySelector('.toprow [data-act=\"newmatch\"]')"));
+  await click('[data-act="newmatch"]');
+  await sleep(400);
+  ok('…and it opens the new-match form', await evaluate("!!document.querySelector('#matchform')"));
+  await click('[data-act="cancelnew"]');
+  await sleep(300);
+  ok('cancelling returns to the match being played',
+    await evaluate("!!document.querySelector('[data-act=\"clock:stop\"], [data-act=\"clock:start\"]')"));
+
   /* ---- a remote update must not eat a half-typed form ---- */
   console.log('typing through a poll');
   await click('[data-act="home"]');
@@ -466,7 +477,10 @@ async function main() {
   await click('[data-act="tab:match"]');
   await sleep(250);
   await click('[data-act="newmatch"]');
-  await sleep(350);
+  for (let i = 0; i < 25; i++) {
+    if (await evaluate("!!document.querySelector('#matchform [name=opponent]')")) break;
+    await sleep(100);
+  }
 
   await evaluate(`(() => {
     const f = document.querySelector('#matchform');
