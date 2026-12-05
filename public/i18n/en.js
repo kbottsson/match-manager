@@ -165,8 +165,6 @@ export default {
   deviceTokenAs: 'It signs this phone in as {name} ({role}).',
   deviceTokenExplain: 'No invitation needed — the token is the credential. Only use a token you were given for your own phone.',
   deviceTokenUse: 'Use this device',
-  swapWith: 'Swap with a team-mate',
-  swapTitle: 'Swap with',
   planApplied: 'period plan on the pitch · {n} changes',
   backToApp: 'Back to the app',
   back: 'Back',

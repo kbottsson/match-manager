@@ -100,17 +100,31 @@ try {
   await phone.click('.view .list .row [data-act^="player:"]');
   await sleep(400);
   const acts = await phone.js("Array.from(document.querySelectorAll('.sheet [data-act]')).map((e) => e.dataset.act).join(' ')");
-  ok('an on-field player offers a swap with a team-mate', /swap:/.test(acts), acts);
+  ok('an on-field player can change position', /position:/.test(acts), acts);
+  ok('…and offers no second way to do the same thing', !/swap:/.test(acts), acts);
 
-  await phone.click('.sheet [data-act^="swap:"]');
+  await phone.click('.sheet [data-act^="position:"]');
   await sleep(400);
-  const swapSheet = (await phone.js("document.querySelector('.sheet')?.innerText || ''")).replace(/\s+/g, ' ');
-  ok('the swap sheet lists team-mates on the pitch', swapSheet.split(/\s{2,}/).length >= 0 && /G|LB|RB|LM|MM|RM|F/.test(swapSheet));
+  const grid = await phone.js("document.querySelectorAll('.sheet .grid2 .gbtn').length");
+  ok('the position grid offers every slot', grid === 7, `${grid} slots`);
 
-  await phone.click('.sheet [data-act^="swappick:"]');
+  // pick a slot held by someone else: the two trade places
+  const target = await phone.js(`(() => {
+    const me = __mm.state.sheet?.playerId;
+    const p = __mm.proj();
+    const mine = Object.keys(p.onField).find((sl) => p.onField[sl] === me);
+    const other = Object.keys(p.onField).find((sl) => sl !== mine);
+    return other;
+  })()`);
+  await phone.js(`(() => {
+    const btn = [...document.querySelectorAll('.sheet .grid2 .gbtn')]
+      .find((b) => b.dataset.act === 'moveto:${target}');
+    btn.click();
+    return true;
+  })()`);
   await sleep(500);
   const after = await phone.js(PITCH);
-  ok('two players trade places', before !== after);
+  ok('moving onto an occupied slot swaps the two players', before !== after);
   ok('…and there are still seven on the field', after.split(' ').length === 7, after);
 
   /* ---- and the bench still works ---- */

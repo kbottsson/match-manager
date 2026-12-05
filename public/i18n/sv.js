@@ -155,8 +155,6 @@ export default {
   deviceTokenAs: 'Den loggar in telefonen som {name} ({role}).',
   deviceTokenExplain: 'Ingen inbjudan behövs — token är behörigheten. Använd bara en token som du fått för din egen telefon.',
   deviceTokenUse: 'Använd den här enheten',
-  swapWith: 'Byt med en lagkamrat',
-  swapTitle: 'Byt med',
   planApplied: 'periodens plan på planen · {n} byten',
   backToApp: 'Tillbaka till appen',
   back: 'Tillbaka',

@@ -24,7 +24,7 @@ const store = createStore();
  * A cached shell is invisible otherwise, and "did my phone update?" becomes
  * unanswerable — which is exactly the question that wastes an afternoon.
  */
-const BUILD = 'mm-v21';
+const BUILD = 'mm-v22';
 
 /* ---- sync (phase 2). Completely inert without a pairing token: D13. ---- */
 
@@ -1931,20 +1931,6 @@ function renderSheet() {
     </div>`;
   }
 
-  if (sh.kind === 'swap') {
-    const me = sh.playerId;
-    const others = Object.keys(p.onField).map((sl) => p.onField[sl]).filter((id) => id && id !== me);
-    return `<div class="scrim" data-act="sheet:close"></div><div class="sheet">
-      <div class="grab"></div><h2>${T('swapTitle')}${when}</h2>
-      <div class="picked" style="background:#f6f3ee;color:var(--ink)">
-        ${esc(player(me)?.name)}<span class="no">${esc(player(me)?.no)}</span>
-        <span class="chg">${P(slotOfPlayer(p, me))}</span></div>
-      <div class="ops">${others.map((id) => `<button class="gbtn" data-act="swappick:${id}">
-        ${esc(player(id)?.name)}<span class="op">${P(slotOfPlayer(p, id))}</span></button>`).join('')}</div>
-      ${close}
-    </div>`;
-  }
-
   if (sh.kind === 'player') {
     const pl = player(sh.playerId);
     const onField = onIds.includes(sh.playerId);
@@ -1957,8 +1943,7 @@ function renderSheet() {
       <div class="pacts">
         ${onField ? `<button class="pact" data-act="goal:${sh.playerId}"><span class="i">⚽</span>${T('logGoal')}</button>
         <button class="pact" data-act="sub:${sh.playerId}"><span class="i">⇄</span>${T('subOff')}</button>
-        <button class="pact" data-act="position:${sh.playerId}"><span class="i">↗</span>${T('changePosition')}</button>
-        <button class="pact" data-act="swap:${sh.playerId}"><span class="i">⇅</span>${T('swapWith')}</button>`
+        <button class="pact" data-act="position:${sh.playerId}"><span class="i">↗</span>${T('changePosition')}</button>`
         : `<button class="pact" data-act="sub:${sh.playerId}"><span class="i">⇄</span>${T('subOn')}</button>`}
       </div>
       ${close}
@@ -2753,19 +2738,6 @@ function handle(ev) {
 
     case 'player': s.sheet = { kind: 'player', playerId: a }; render(); return;
     case 'position': s.sheet = { kind: 'position', playerId: a }; render(); return;
-    case 'swap':
-      s.sheet = { kind: 'swap', playerId: a }; render(); return;
-    case 'swappick': {
-      // Two players already on the pitch trade places. The engine records it as
-      // a move to an occupied slot, which it treats as a swap.
-      const me = s.sheet?.playerId;
-      const to = slotOfPlayer(proj(), a);
-      const from = slotOfPlayer(proj(), me);
-      s.sheet = null;
-      if (me && to && from && from !== to) act('move', { player: me, from, to });
-      render(); return;
-    }
-
     case 'moveto': {
       const sh = s.sheet;
       const from = Object.keys(p.onField).find((sl) => p.onField[sl] === sh.playerId);
