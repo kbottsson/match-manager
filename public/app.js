@@ -24,7 +24,7 @@ const store = createStore();
  * A cached shell is invisible otherwise, and "did my phone update?" becomes
  * unanswerable — which is exactly the question that wastes an afternoon.
  */
-const BUILD = 'mm-v19';
+const BUILD = 'mm-v20';
 
 /* ---- sync (phase 2). Completely inert without a pairing token: D13. ---- */
 
@@ -141,6 +141,8 @@ function pushDoc(kind, id, body) {
  * late arrival never overwrites anything this phone did.
  */
 let modelRepairDone = false;
+/** Revisions already applied to this screen, so an echo does not repaint. */
+const appliedRevs = new Map();
 
 /**
  * The club's model is authoritative — except when it is empty where we are not.
@@ -159,6 +161,9 @@ function applyRemote(got) {
   let changed = false;
 
   for (const doc of got.docs || []) {
+    const revKey = doc.kind === 'model' ? 'model' : `${doc.kind}:${doc.id}`;
+    if (appliedRevs.get(revKey) === doc.rev) continue;
+
     if (doc.kind === 'match') {
       // A deletion this device made is not up for negotiation. The club's copy
       // can arrive late (the pull was already in flight when the coach tapped
@@ -184,6 +189,9 @@ function applyRemote(got) {
       }
       changed = true;
     } else if (doc.kind === 'plan') {
+      // Never overwrite a plan with cells the coach has tapped but not saved:
+      // that is the difference between a sync and a lost afternoon.
+      if (s.planDirty && s.match?.id === doc.id) continue;
       const cells = Array.isArray(doc.body) ? doc.body : (doc.body?.cells || []);
       store.savePlan(doc.id, cells);
       if (s.match?.id === doc.id) s.plan = cells;
@@ -201,6 +209,7 @@ function applyRemote(got) {
       if (!doc.body.teams?.length && hadTeams > 0) repairModelOnce();
       changed = true;
     }
+    appliedRevs.set(revKey, doc.rev);
   }
 
   for (const e of got.events || []) {
@@ -904,10 +913,6 @@ function saveMatch(match = s.match) {
   if (!match) return;
   store.saveMatch(match);
   pushDoc('match', match.id, matchBody(match));
-  // A match names a team. If the club's model has never heard of that team,
-  // the match arrives on the other phone as an orphan — so the roster model
-  // travels with it.
-  pushDoc('model', '', modelBody());
 }
 
 /**
@@ -2321,6 +2326,7 @@ function autoPlan() {
   }
   s.plan = cells;
   store.savePlan(s.match.id, s.plan);
+  s.planDirty = true;
   render();
 }
 
@@ -2424,7 +2430,8 @@ function handle(ev) {
     case 'tab': s.tab = a; s.toast = null; render(); return;
     case 'lang': switchLang(); return;
     case 'nav': s.route = a === 'plan' ? 'plan' : null; render(); return;
-    case 'home': s.route = 'home'; s.tab = 'match'; s.sheet = null; s.toast = null; render(); return;
+    case 'home': s.route = 'home'; s.tab = 'match'; s.sheet = null; s.toast = null;
+      s.planDirty = false; render(); return;
     case 'resume': {
       const live = store.listMatches().find((m) => m.status === 'live');
       if (live) selectMatch(live);
@@ -2577,6 +2584,7 @@ function handle(ev) {
     case 'saveplan': {
       saveMatch();
       pushDoc('plan', s.match?.id, planBody());
+      s.planDirty = false;
       s.route = null;
       showToast(`✓ ${T('saved')}`, null);
       return;
@@ -2589,6 +2597,7 @@ function handle(ev) {
         // A kid who is not here cannot be in the plan.
         s.plan = s.plan.filter((c) => c.playerId !== a);
         store.savePlan(s.match.id, s.plan);
+        s.planDirty = true;
       }
       saveMatch();
       render(); return;
@@ -2686,6 +2695,7 @@ function handle(ev) {
       s.plan = s.plan.filter((x) => !(x.blockIndex === blockIndex && (x.slot === slot || x.playerId === a)));
       if (a !== 'none') s.plan.push({ blockIndex, slot, playerId: a });
       store.savePlan(s.match.id, s.plan);
+      s.planDirty = true;
       s.sheet = null; render(); return;
     }
 

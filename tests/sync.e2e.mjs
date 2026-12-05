@@ -358,6 +358,14 @@ try {
     ok('the new team is offered for a new match', (offered || []).includes('P16 B'), (offered || []).join(','));
   }
 
+  /* ---- an idle phone must not rewrite the club model ---- */
+  {
+    const before = (await api('GET', '/api/docs/model', { token: owner })).body.rev;
+    await sleep(9000);
+    const after = (await api('GET', '/api/docs/model', { token: owner })).body.rev;
+    ok('an idle phone does not churn the club model', before === after, `rev ${before} → ${after}`);
+  }
+
   /* ---- 10. the event logs agree ---- */
   const aEvents = await A.js("JSON.parse(localStorage.getItem('mm.v1.events.m1') || '[]').map(e => e.id)");
   const bEvents = await B.js("JSON.parse(localStorage.getItem('mm.v1.events.m1') || '[]').map(e => e.id)");
