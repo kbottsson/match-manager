@@ -311,7 +311,9 @@ async function main() {
   ok('the plan sheet is read-only',
     await evaluate("document.querySelectorAll('.ptable td.cell[data-act]').length") === 0);
   const nextCol = await evaluate(`(() => {
-    const rows = [...document.querySelectorAll('.sheet.tall .ptable tr')]
+    // The sheet now also shows the next period; read the one being played.
+    const table = document.querySelectorAll('.sheet.tall .ptable')[0];
+    const rows = [...table.querySelectorAll('tr')]
       .filter(r => r.querySelector('td.lbl') && !r.classList.contains('bench'));
     return rows.map(r => {
       const cells = r.querySelectorAll('td.cell');

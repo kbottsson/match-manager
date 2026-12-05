@@ -1,5 +1,5 @@
 /* App shell cache. Bump VERSION whenever a shell file changes. */
-const VERSION = 'mm-v20';
+const VERSION = 'mm-v21';
 const SHELL = [
   './',
   './index.html',

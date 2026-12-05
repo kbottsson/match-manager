@@ -24,7 +24,7 @@ const store = createStore();
  * A cached shell is invisible otherwise, and "did my phone update?" becomes
  * unanswerable — which is exactly the question that wastes an afternoon.
  */
-const BUILD = 'mm-v20';
+const BUILD = 'mm-v21';
 
 /* ---- sync (phase 2). Completely inert without a pairing token: D13. ---- */
 
@@ -1082,6 +1082,40 @@ function planCell(blockIndex, slot) {
 }
 
 /** Substitution pairs to reach `blockIndex`'s plan from the pitch as it is now. */
+/**
+ * Put a planned block's lineup on the pitch: bench players come on for the ones
+ * the plan leaves out, then anyone in the wrong position moves. Same two event
+ * kinds the Apply button uses, so undo stays exact.
+ */
+function applyBlockPlan(blockIndex) {
+  const known = new Set(s.people.map((pl) => pl.id));
+  const ids = [];
+  for (const pair of pairsFor(blockIndex, proj(), known) || []) {
+    const cur = proj();
+    const onNow = Object.keys(cur.onField).map((sl) => cur.onField[sl]).filter(Boolean);
+    if (!onNow.includes(pair.off) || onNow.includes(pair.on)) continue;
+    const slot = Object.keys(cur.onField).find((sl) => cur.onField[sl] === pair.off) || pair.slot;
+    const ev = act('sub', { off: [pair.off], on: [pair.on], slots: { [pair.on]: slot } }, { silent: true });
+    if (ev) ids.push(ev.id);
+  }
+  for (const sl of slots()) {
+    const want = planCell(blockIndex, sl);
+    if (!want || !known.has(want)) continue;
+    const cur = proj();
+    if (cur.onField[sl] === want) continue;
+    const from = Object.keys(cur.onField).find((x) => cur.onField[x] === want);
+    if (!from || !cur.onField[from]) continue;
+    const ev = act('move', { player: want, from, to: sl }, { silent: true });
+    if (ev) ids.push(ev.id);
+  }
+  return ids;
+}
+
+/** The first block of a period, or null. */
+function firstBlockOf(period) {
+  return blockLayout(config()).find((b) => b.period === period) || null;
+}
+
 function pairsFor(blockIndex, p, known) {
   const planned = slots().map((sl) => planCell(blockIndex, sl)).filter((id) => id && known.has(id));
   // A half-filled block can't be trusted as a target: it would read as
@@ -1710,15 +1744,20 @@ function planSheetHtml() {
 
     // Periods you have already left collapse to a single line: they take up
     // height and you can't act on them.
-    if (period !== p.period) {
+    const open = period === p.period || (s.planOpen || {})[period];
+    if (period !== p.period && !open) {
       const done = period < p.period;
-      out.push(`<div class="pcoll"><span>${T('periodN', { n: period })}${done ? ` · ${T('played')}` : ''}</span>
-        <span class="r">${done ? '✓' : T('blocksN', { n: list.length })}</span></div>`);
+      out.push(`<button class="pcoll" data-act="plantoggle:${period}"><span>${T('periodN', { n: period })}${done ? ` · ${T('played')}` : ''}</span>
+        <span class="r">${done ? '✓' : T('blocksN', { n: list.length })}</span></button>`);
       continue;
     }
 
-    const cur = list.find((b) => p.clockMs >= b.startMs && p.clockMs < b.startMs + b.lengthMs) || list[0];
-    const isNow = (b) => b.blockIndex === cur.blockIndex;
+    // "now" only means something in the period being played; later periods are
+    // shown for reading ahead.
+    const cur = period === p.period
+      ? (list.find((b) => p.clockMs >= b.startMs && p.clockMs < b.startMs + b.lengthMs) || list[0])
+      : null;
+    const isNow = (b) => !!cur && b.blockIndex === cur.blockIndex;
 
     const head = `<tr><th></th>${list.map((b) => `<th class="${isNow(b) ? 'now' : ''}">${b.label}${
       isNow(b) ? `<span class="nowl">${T('now')}</span>` : ''}</th>`).join('')}</tr>`;
@@ -1892,6 +1931,20 @@ function renderSheet() {
     </div>`;
   }
 
+  if (sh.kind === 'swap') {
+    const me = sh.playerId;
+    const others = Object.keys(p.onField).map((sl) => p.onField[sl]).filter((id) => id && id !== me);
+    return `<div class="scrim" data-act="sheet:close"></div><div class="sheet">
+      <div class="grab"></div><h2>${T('swapTitle')}${when}</h2>
+      <div class="picked" style="background:#f6f3ee;color:var(--ink)">
+        ${esc(player(me)?.name)}<span class="no">${esc(player(me)?.no)}</span>
+        <span class="chg">${P(slotOfPlayer(p, me))}</span></div>
+      <div class="ops">${others.map((id) => `<button class="gbtn" data-act="swappick:${id}">
+        ${esc(player(id)?.name)}<span class="op">${P(slotOfPlayer(p, id))}</span></button>`).join('')}</div>
+      ${close}
+    </div>`;
+  }
+
   if (sh.kind === 'player') {
     const pl = player(sh.playerId);
     const onField = onIds.includes(sh.playerId);
@@ -1904,7 +1957,8 @@ function renderSheet() {
       <div class="pacts">
         ${onField ? `<button class="pact" data-act="goal:${sh.playerId}"><span class="i">⚽</span>${T('logGoal')}</button>
         <button class="pact" data-act="sub:${sh.playerId}"><span class="i">⇄</span>${T('subOff')}</button>
-        <button class="pact" data-act="position:${sh.playerId}"><span class="i">↗</span>${T('changePosition')}</button>`
+        <button class="pact" data-act="position:${sh.playerId}"><span class="i">↗</span>${T('changePosition')}</button>
+        <button class="pact" data-act="swap:${sh.playerId}"><span class="i">⇅</span>${T('swapWith')}</button>`
         : `<button class="pact" data-act="sub:${sh.playerId}"><span class="i">⇄</span>${T('subOn')}</button>`}
       </div>
       ${close}
@@ -2535,7 +2589,16 @@ function handle(ev) {
     case 'backteam': s.editingTeam = null; s.route = null; render(); return;
     case 'cancelnew': s.creating = false; render(); return;
     case 'periodsheet': s.sheet = { kind: 'period' }; render(); return;
-    case 'plansheet': s.sheet = { kind: 'planview' }; render(); return;
+    case 'plansheet': {
+      // Open on what you can still change: this period and the next one.
+      const cur = proj().period;
+      s.planOpen = { [cur]: true, [cur + 1]: true };
+      s.sheet = { kind: 'planview' }; render(); return;
+    }
+    case 'plantoggle': {
+      s.planOpen = { ...(s.planOpen || {}), [a]: !(s.planOpen || {})[a] };
+      render(); return;
+    }
     case 'applyplan': {
       const nc = nextChange(p);
       if (!nc) return;
@@ -2636,7 +2699,15 @@ function handle(ev) {
     case 'clock': {
       if (a === 'start') {
         if (p.state === 'idle' || p.state === 'ended') {
-          act('period_start', { period: p.state === 'idle' ? p.period : p.period + 1 }, { silent: true });
+          const next = p.state === 'idle' ? p.period : p.period + 1;
+          act('period_start', { period: next }, { silent: true });
+          // The plan for the new period is the plan: put it out there, with an
+          // undo if the coach had other ideas.
+          const fb = firstBlockOf(next);
+          const ids = fb ? applyBlockPlan(fb.blockIndex) : [];
+          render();
+          if (ids.length) showToast(`✓ ${T('planApplied', { n: ids.length })}`, ids);
+          return;
         } else {
           act('clock_start', { period: p.period }, { silent: true });
         }
@@ -2682,6 +2753,19 @@ function handle(ev) {
 
     case 'player': s.sheet = { kind: 'player', playerId: a }; render(); return;
     case 'position': s.sheet = { kind: 'position', playerId: a }; render(); return;
+    case 'swap':
+      s.sheet = { kind: 'swap', playerId: a }; render(); return;
+    case 'swappick': {
+      // Two players already on the pitch trade places. The engine records it as
+      // a move to an occupied slot, which it treats as a swap.
+      const me = s.sheet?.playerId;
+      const to = slotOfPlayer(proj(), a);
+      const from = slotOfPlayer(proj(), me);
+      s.sheet = null;
+      if (me && to && from && from !== to) act('move', { player: me, from, to });
+      render(); return;
+    }
+
     case 'moveto': {
       const sh = s.sheet;
       const from = Object.keys(p.onField).find((sl) => p.onField[sl] === sh.playerId);
@@ -2843,6 +2927,8 @@ if (new URLSearchParams(location.search).get('plan') === '1' && s.match) {
 globalThis.__mm = {
   state: s, remote, sync, pairing: () => pairing, outbox, render,
   renderRemote: () => render({ remote: true }),
+  // read-only projections, for tests and for poking at the screen from a console
+  proj, config, blockLayout, planCell,
 };
 
 render();
